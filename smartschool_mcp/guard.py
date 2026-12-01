@@ -100,11 +100,30 @@ def memory_lockout_active(username: str, main_url: str, password: str | None = N
         return False
 
 
-def memory_record_failure(username: str, main_url: str, password: str) -> None:
+def memory_record_failure(
+    username: str, main_url: str, password: str, *, step: str = "password"
+) -> None:
+    """Count a rejected login. Only a rejected *password* is remembered as wrong;
+    a failed birth-date / verification step says nothing about the password."""
     with _memory_lockouts_lock:
         key = _memory_key(username, main_url)
         _memory_lockouts[key] = int(_memory_lockouts.get(key, 0)) + 1
-        _memory_lockouts[_password_key(username, main_url, password)] = True
+        _memory_lockouts[(*key, "last_step")] = step
+        if step == "password":
+            _memory_lockouts[_password_key(username, main_url, password)] = True
+
+
+def memory_last_step(username: str, main_url: str) -> str | None:
+    with _memory_lockouts_lock:
+        value = _memory_lockouts.get((*_memory_key(username, main_url), "last_step"))
+        return value if isinstance(value, str) else None
+
+
+def memory_verification_message() -> str:
+    return (
+        "Je wachtwoord is juist, maar Smartschool vraagt ook je geboortedatum en die "
+        "ontbreekt of klopt niet. Vul hem in als dd-mm-jjjj."
+    )
 
 
 def memory_lockout_message() -> str:
@@ -209,12 +228,20 @@ class MemoryGuardedSession(GuardedSession):
         creds = self._credentials()
         return memory_lockout_active(creds.username, creds.main_url, creds.password)
 
+    _step = "password"
+
+    def _block(self, step: str, landed_on: str) -> NoReturn:
+        self._step = "verification" if step == "account verification" else "password"
+        super()._block(step, landed_on)
+
     def _mark_blocked(self) -> None:
         creds = self._credentials()
-        memory_record_failure(creds.username, creds.main_url, creds.password)
+        memory_record_failure(creds.username, creds.main_url, creds.password, step=self._step)
 
     def _blocked_message(self) -> str:
         creds = self._credentials()
         if memory_failures(creds.username, creds.main_url) >= MEMORY_MAX_FAILURES:
             return memory_lockout_message()
+        if memory_last_step(creds.username, creds.main_url) == "verification":
+            return memory_verification_message()
         return memory_same_password_message()

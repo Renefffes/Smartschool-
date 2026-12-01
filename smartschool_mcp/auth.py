@@ -43,8 +43,10 @@ from smartschool_mcp.guard import (
     MEMORY_MAX_FAILURES,
     memory_failures,
     memory_lockout_active,
+    memory_last_step,
     memory_lockout_message,
     memory_same_password_message,
+    memory_verification_message,
 )
 from smartschool_mcp.settings import SettingsError, verification_answer
 
@@ -565,10 +567,18 @@ async def _handle_login_post(request: Request, provider: SmartschoolOAuthProvide
         failures = memory_failures(username, school)
         if failures >= MEMORY_MAX_FAILURES:
             return again(memory_lockout_message())
+        reason = str(exc).lower()
+        if "2fa" in reason:
+            return again(
+                "Je account gebruikt tweestapsverificatie (2FA). Plak je 2FA-sleutel "
+                "in het veld voor de geboortedatum."
+            )
+        if failures and memory_last_step(username, school) == "verification":
+            return again(memory_verification_message())
         if failures:
             left = MEMORY_MAX_FAILURES - failures
             return again(
-                f"Fout wachtwoord. Je kan het nog {left} keer proberen, "
+                f"Smartschool weigert dit wachtwoord. Je kan het nog {left} keer proberen, "
                 "daarna moet je 15 minuten wachten."
             )
         return again(
