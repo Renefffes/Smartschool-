@@ -86,6 +86,14 @@ def build_app(
 
         app = _BearerAuthMiddleware(app, os.environ["MCP_API_KEY"])
 
+    # gzip: tool lists and results are large JSON; text compresses ~5-10x.
+    # Starlette never compresses text/event-stream, and bodies under 1 KB
+    # are left alone.
+    if os.environ.get("MCP_GZIP", "1").lower() not in ("0", "false", "no"):
+        from starlette.middleware.gzip import GZipMiddleware
+
+        app = GZipMiddleware(app, minimum_size=1024)
+
     app = CORSMiddleware(
         app,
         allow_origins=["*"],

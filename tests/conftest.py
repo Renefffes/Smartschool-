@@ -44,3 +44,15 @@ def pytest_collection_modifyitems(config, items):  # type: ignore[no-untyped-def
     for item in items:
         if item.name.startswith(_LEGACY):
             item.add_marker(pytest.mark.skip(reason="v0.3 behaviour, replaced in v1.0"))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    """Every test starts with an empty per-user cache (v1.1)."""
+    from smartschool_mcp import cache
+
+    cache.store.invalidate()
+    cache.text_store.invalidate()
+    yield
+    cache.store.invalidate()
+    cache.text_store.invalidate()

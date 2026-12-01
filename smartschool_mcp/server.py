@@ -1161,9 +1161,19 @@ def download_planned_attachment(
 # ── Course documents and leerpaden ────────────────────────────────────────────
 
 
+def _nav_courses(session: Smartschool) -> list[Any]:
+    """The top-navigation courses, kept in the per-user cache (5 min)."""
+    from smartschool_mcp import cache
+    from smartschool_mcp.more_tools.data import user_key
+
+    return cache.store.get_or_set(
+        (user_key(session), "nav_courses"), lambda: list(TopNavCourses(session))
+    )
+
+
 def _find_course(session: Smartschool, course: str) -> Any:
     """A course from the top navigation, by id or by (part of) its name."""
-    courses = list(TopNavCourses(session))
+    courses = _nav_courses(session)
     wanted = str(course).strip()
     if wanted.isdigit():
         for candidate in courses:
@@ -1182,7 +1192,7 @@ def _find_course(session: Smartschool, course: str) -> Any:
 def _course_list(session: Smartschool) -> list[dict[str, Any]]:
     return [
         {"id": c.id, "name": c.name, "teacher": c.teacher}
-        for c in TopNavCourses(session)
+        for c in _nav_courses(session)
     ]
 
 
@@ -1480,7 +1490,14 @@ def switch_child(account_id: str, birth_date: str | None = None) -> dict[str, An
         new birth date was stored.
     """
     try:
-        return children.switch(_session(), account_id, birth_date)
+        from smartschool_mcp import cache
+        from smartschool_mcp.more_tools.data import user_key
+
+        session = _session()
+        cache.invalidate_user(user_key(session))  # cached reads were the old child's
+        result = children.switch(session, account_id, birth_date)
+        cache.invalidate_user(user_key(session))
+        return result
     except Exception as e:
         return {"error": f"Failed to switch child: {e!s}"}
 
@@ -1911,3 +1928,11 @@ def download_homepage_image(
 
 # Register the extra tools (they import helpers from this module).
 from smartschool_mcp import extra_tools as _extra_tools  # noqa: E402, F401
+from smartschool_mcp import more_tools as _more_tools  # noqa: E402, F401
+
+# Compact JSON text for tool results, then MCP_TOOLSET (all / light).
+from smartschool_mcp import compact as _compact  # noqa: E402
+from smartschool_mcp import toolset as _toolset  # noqa: E402
+
+_compact.install()
+_toolset.apply(mcp)

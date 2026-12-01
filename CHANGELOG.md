@@ -1,4 +1,20 @@
 # Changelog
+## 1.1.0
+
+### Added
+- 133 new tools in `smartschool_mcp/more_tools/` (223 in total): day/week overviews (tomorrow, bag checklist, free periods, derived schedule changes, free-slot finder, holiday countdown, school days left), tests and homework (material, countdowns, busy days, workload, study-time estimate, homework planner, conflicts, priorities), grades (trend, what-if simulation, focus courses, distribution, period comparison, class-average gaps, report preview, component averages), messages (unanswered, threads, attachment search, date extraction, digest, statistics, drafts that never send, dry-run bulk actions), documents (trees, stats, outline, flashcards, practice tests, keywords, in-document search, documents for a test, Mijn documenten/Intradesk search), LVS (missed lessons/tests, notes per category), dashboards (weekly report, evening check, what changed, course dashboard) and cache/toolset info. All are built on the Smartschool calls 1.0 already used.
+- `MCP_TOOLSET` = `all` (default), `light` (~30 core tools) or a comma-separated list.
+- Tests for the new logic, cache, toolset filtering and a smoke run of every new tool on fake data.
+
+### Speed (Render free tier: 0.1 vCPU, 512 MB)
+- Per-user, bounded TTL cache (`MCP_CACHE_TTL`, `MCP_CACHE_MAX_ENTRIES`) for course list, planner/timetable per week, results, document trees, people search, message headers (60 s), messages, attachments, Mijn documenten, Intradesk, periods, reports, LVS; separate 24-entry store for document text; raw files are never cached. Write tools invalidate what they change; `switch_child` clears the account's cache.
+- v1.0 tools use the same cache (`_find_course`/`_course_list`, `_result_rows`, `_planner_items`, `search_people`, `search_groups`), and `search_documents`/`get_recent_documents` scan courses in parallel.
+- Thread pool (`MCP_WORKERS`, max 4) for per-course, per-week and per-message fetches.
+- One session (one liveness check) per composite tool call.
+- Compact JSON text (no indent, no `null` fields; `MCP_COMPACT_JSON`), new tools return unstructured output (sent once), lists are truncated.
+- gzip middleware for HTTP responses ≥ 1 KB (`MCP_GZIP`).
+- README: Render start command with one worker, keeping the service awake with a pinger on `/health`.
+
 ## 1.0.0
 
 - Stateless sealed OAuth tokens: no more daily reconnects on Vercel.

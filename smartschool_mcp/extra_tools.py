@@ -88,6 +88,14 @@ def now() -> datetime:
     return datetime.now(_TZ)
 
 
+def _forget(*kinds: str) -> None:
+    """After a write: drop the cached reads it made stale (this account only)."""
+    from smartschool_mcp.more_tools.data import invalidate_for
+
+    with contextlib.suppress(Exception):
+        invalidate_for(_session(), *kinds)
+
+
 def _err(what: str, e: Exception) -> dict[str, Any]:
     return {"error": f"{what}: {e!s}"}
 
@@ -102,6 +110,17 @@ def _local(dt: datetime) -> datetime:
 
 
 def _planner_items(
+    session: Smartschool, start: date, end: date, types: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """Planner elements between *start* and *end* (per-user cache, 5 min)."""
+    from smartschool_mcp import cache
+    from smartschool_mcp.more_tools.data import user_key
+
+    key = (user_key(session), "planner_items", start, end, tuple(types or ()))
+    return list(cache.store.get_or_set(key, lambda: _planner_items_uncached(session, start, end, types)))
+
+
+def _planner_items_uncached(
     session: Smartschool, start: date, end: date, types: list[str] | None = None
 ) -> list[dict[str, Any]]:
     """Planner elements between *start* and *end* with readable details."""
@@ -267,6 +286,7 @@ def _compose_and_send(
     uploaded = _attach_files(form, attachments)
     resp = form.send()
     ok = resp.status_code < 400
+    _forget("headers", "message")
     return {"sent": ok, "status": resp.status_code, "recipients": added, "subject": subject, "attachments": uploaded}
 
 
@@ -439,6 +459,7 @@ def mark_messages_read(message_ids: list[int]) -> dict[str, Any]:
             done.append(mid)
         except Exception as e:
             failed[str(mid)] = str(e)
+    _forget("headers")
     return {"marked_read": done, "failed": failed}
 
 
@@ -447,6 +468,7 @@ def mark_message_unread(message_id: int) -> dict[str, Any]:
     """Mark a message as unread again."""
     try:
         MarkMessageUnread(_session(), int(message_id)).get()
+        _forget("headers")
         return {"ok": True, "message_id": message_id}
     except Exception as e:
         return _err("Ongelezen markeren mislukt", e)
@@ -462,6 +484,7 @@ def set_message_flag(message_id: int, color: str = "red") -> dict[str, Any]:
             "rood": MessageLabel.RED_FLAG, "blue": MessageLabel.BLUE_FLAG, "blauw": MessageLabel.BLUE_FLAG,
         }[color.lower()]
         AdjustMessageLabel(_session(), int(message_id), label=label).get()
+        _forget("headers")
         return {"ok": True, "message_id": message_id, "flag": label.name}
     except Exception as e:
         return _err("Vlag zetten mislukt", e)
@@ -472,6 +495,7 @@ def archive_messages(message_ids: list[int]) -> dict[str, Any]:
     """Move messages to the archive."""
     try:
         results = list(MessageMoveToArchive(_session(), [int(m) for m in message_ids]))
+        _forget("headers")
         return {"archived": [r.id for r in results if r.new], "not_archived": [r.id for r in results if not r.new]}
     except Exception as e:
         return _err("Archiveren mislukt", e)
@@ -482,6 +506,7 @@ def delete_message(message_id: int) -> dict[str, Any]:
     """Move a message to the trash (Prullenbak). Ask the user first."""
     try:
         status = MessageMoveToTrash(_session(), int(message_id)).get()
+        _forget("headers")
         return {"ok": bool(getattr(status, "is_deleted", True)), "message_id": message_id}
     except Exception as e:
         return _err("Verwijderen mislukt", e)
@@ -576,6 +601,13 @@ def read_all_message_attachments(message_id: int) -> files.ContentList:
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+def _people(query: str) -> tuple[list[Any], list[Any]]:
+    """Address-book search, cached per user for 30 minutes."""
+    from smartschool_mcp.more_tools import data
+
+    return data.people(data.Ctx(), query)
+
+
 @mcp.tool(annotations=READ)
 def search_people(query: str, include_groups: bool = True) -> dict[str, Any]:
     """
@@ -583,7 +615,7 @@ def search_people(query: str, include_groups: bool = True) -> dict[str, Any]:
     Each hit has a 'recipient' code to use with send_message.
     """
     try:
-        users, groups = MessageComposerForm.create(session=_session()).search_users(query)
+        users, groups = _people(query)
         return {
             "query": query,
             "people": [_user_dict(u) for u in users],
@@ -597,7 +629,7 @@ def search_people(query: str, include_groups: bool = True) -> dict[str, Any]:
 def search_groups(query: str) -> dict[str, Any]:
     """Search classes and groups you can message (e.g. "3B", "leerkrachten")."""
     try:
-        _users, groups = MessageComposerForm.create(session=_session()).search_users(query)
+        _users, groups = _people(query)
         return {"query": query, "groups": [_group_dict(g) for g in groups]}
     except Exception as e:
         return _err("Groepen zoeken mislukt", e)
@@ -742,13 +774,11 @@ def get_course_overview(course: str) -> dict[str, Any]:
 def search_documents(query: str, course: str | None = None, max_courses: int = 25) -> dict[str, Any]:
     """Search document names in the Documenten of all courses (or one)."""
     try:
-        session = _session()
-        courses = [_find_course(session, course)] if course else list(TopNavCourses(session))[:max_courses]
+        from smartschool_mcp.more_tools import data
+
+        entries, _failed = data.all_docs(data.Ctx(), course, max_courses)
         q = query.lower()
-        hits = []
-        for c in courses:
-            with contextlib.suppress(Exception):
-                hits += [e for e in _walk_documents(session, c, 15) if q in (e.get("name") or "").lower()]
+        hits = [e for e in entries if q in (e.get("name") or "").lower()]
         return {"query": query, "results": hits[:100], "total": len(hits)}
     except Exception as e:
         return _err("Documenten zoeken mislukt", e)
@@ -758,16 +788,11 @@ def search_documents(query: str, course: str | None = None, max_courses: int = 2
 def get_recent_documents(days: int = 14, course: str | None = None, max_courses: int = 25) -> dict[str, Any]:
     """Documents added or changed in the last N days, newest first."""
     try:
-        session = _session()
-        courses = [_find_course(session, course)] if course else list(TopNavCourses(session))[:max_courses]
+        from smartschool_mcp.more_tools import data
+
+        entries, _failed = data.all_docs(data.Ctx(), course, max_courses)
         cutoff = (today() - timedelta(days=days)).isoformat()
-        hits = []
-        for c in courses:
-            with contextlib.suppress(Exception):
-                hits += [
-                    e for e in _walk_documents(session, c, 15)
-                    if e.get("kind") == "file" and str(e.get("modified") or "")[:10] >= cutoff
-                ]
+        hits = [e for e in entries if e.get("kind") == "file" and str(e.get("modified") or "")[:10] >= cutoff]
         hits.sort(key=lambda e: str(e.get("modified")), reverse=True)
         return {"days": days, "documents": hits[:60], "total": len(hits)}
     except Exception as e:
@@ -835,6 +860,15 @@ def get_learning_path_progress(max_courses: int = 20) -> dict[str, Any]:
 
 
 def _result_rows(session: Smartschool) -> list[dict[str, Any]]:
+    """Result rows (per-user cache, 5 min); each call gets its own row copies."""
+    from smartschool_mcp import cache
+    from smartschool_mcp.more_tools.data import user_key
+
+    rows = cache.store.get_or_set((user_key(session), "results"), lambda: _result_rows_uncached(session))
+    return [dict(r) for r in rows]
+
+
+def _result_rows_uncached(session: Smartschool) -> list[dict[str, Any]]:
     rows = []
     for r in Results(session):
         g = r.graphic
@@ -1336,6 +1370,7 @@ def upload_to_my_documents(
             path = Path(tmp) / Path(name).name
             path.write_bytes(data)
             created = folder.upload(path)
+        _forget("mydocs_tree")
         return {"uploaded": _mydocs_entry(created), "folder": folder.name}
     except Exception as e:
         return _err("Uploaden mislukt", e)
@@ -1346,7 +1381,9 @@ def create_my_documents_folder(name: str, parent_folder_id: str | None = None, c
     """Create a folder in 'Mijn documenten'."""
     try:
         parent = _mydocs_find(_session(), parent_folder_id or "")
-        return {"created": _mydocs_entry(parent.create_folder(name, color=color))}
+        created = parent.create_folder(name, color=color)
+        _forget("mydocs_tree")
+        return {"created": _mydocs_entry(created)}
     except Exception as e:
         return _err("Map maken mislukt", e)
 
@@ -1355,7 +1392,9 @@ def create_my_documents_folder(name: str, parent_folder_id: str | None = None, c
 def rename_my_document(item_id: str, new_name: str) -> dict[str, Any]:
     """Rename a file or folder in 'Mijn documenten'."""
     try:
-        return {"renamed": _mydocs_entry(_mydocs_find(_session(), item_id).rename(new_name))}
+        renamed = _mydocs_find(_session(), item_id).rename(new_name)
+        _forget("mydocs_tree")
+        return {"renamed": _mydocs_entry(renamed)}
     except Exception as e:
         return _err("Hernoemen mislukt", e)
 
@@ -1367,7 +1406,9 @@ def move_my_document(item_id: str, target_folder_id: str | None = None) -> dict[
         session = _session()
         item = _mydocs_find(session, item_id)
         target = _mydocs_find(session, target_folder_id or "")
-        return {"moved": _mydocs_entry(item.move(target)), "to": target.name}
+        moved = item.move(target)
+        _forget("mydocs_tree")
+        return {"moved": _mydocs_entry(moved), "to": target.name}
     except Exception as e:
         return _err("Verplaatsen mislukt", e)
 
@@ -1378,6 +1419,7 @@ def trash_my_document(item_id: str) -> dict[str, Any]:
     try:
         item = _mydocs_find(_session(), item_id)
         item.trash()
+        _forget("mydocs_tree")
         return {"trashed": item.name}
     except Exception as e:
         return _err("Verwijderen mislukt", e)
@@ -1389,6 +1431,7 @@ def set_my_document_favourite(item_id: str, favourite: bool = True) -> dict[str,
     try:
         item = _mydocs_find(_session(), item_id)
         item = item.mark_favourite() if favourite else item.unmark_favourite()
+        _forget("mydocs_tree")
         return {"item": _mydocs_entry(item)}
     except Exception as e:
         return _err("Favoriet aanpassen mislukt", e)
