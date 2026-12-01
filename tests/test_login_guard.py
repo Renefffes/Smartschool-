@@ -270,11 +270,11 @@ def test_memory_guard_blocks_without_writing_a_file() -> None:
     fake = FakeSmartschool()
     session = _session(guard.MemoryGuardedSession, fake, password="wrong")
 
-    with pytest.raises(SmartSchoolAuthenticationError, match="minutes"):
+    with pytest.raises(SmartSchoolAuthenticationError, match="geweigerd"):
         session.get("/")
 
     assert fake.password_posts == 1
-    assert guard.memory_lockout_active("john", HOST)
+    assert guard.memory_lockout_active("john", HOST, "wrong")
     assert not guard.auth_failed_path(session).exists()
 
 
@@ -285,9 +285,31 @@ def test_memory_lockout_stops_the_next_login_for_that_user() -> None:
         )
 
     second = FakeSmartschool()
-    with pytest.raises(SmartSchoolAuthenticationError, match="minutes"):
+    with pytest.raises(SmartSchoolAuthenticationError, match="geweigerd"):
         _session(guard.MemoryGuardedSession, second, password="wrong").get("/")
     assert second.requests == []
+
+
+def test_memory_lockout_lets_a_corrected_password_through() -> None:
+    with pytest.raises(SmartSchoolAuthenticationError):
+        _session(guard.MemoryGuardedSession, FakeSmartschool(), password="wrong").get("/")
+
+    fake = FakeSmartschool()
+    response = _session(guard.MemoryGuardedSession, fake, password="right").get("/")
+    assert response.url == f"https://{HOST}/"
+    assert fake.password_posts == 1
+
+
+def test_memory_lockout_blocks_everything_after_max_failures() -> None:
+    for i in range(guard.MEMORY_MAX_FAILURES):
+        with pytest.raises(SmartSchoolAuthenticationError):
+            _session(guard.MemoryGuardedSession, FakeSmartschool(), password=f"wrong{i}").get("/")
+
+    assert guard.memory_lockout_active("john", HOST)
+    fake = FakeSmartschool()
+    with pytest.raises(SmartSchoolAuthenticationError, match="minuten"):
+        _session(guard.MemoryGuardedSession, fake, password="right").get("/")
+    assert fake.requests == []
 
 
 def test_memory_lockout_ignores_username_case() -> None:
@@ -296,7 +318,7 @@ def test_memory_lockout_ignores_username_case() -> None:
             "/"
         )
 
-    assert guard.memory_lockout_active("JOHN", HOST)
+    assert guard.memory_lockout_active("JOHN", HOST, "wrong")
 
 
 def test_memory_lockout_leaves_other_users_alone() -> None:
@@ -323,11 +345,11 @@ def test_memory_lockout_expires(monkeypatch: pytest.MonkeyPatch) -> None:
         _session(guard.MemoryGuardedSession, FakeSmartschool(), password="wrong").get(
             "/"
         )
-    assert guard.memory_lockout_active("john", HOST)
+    assert guard.memory_lockout_active("john", HOST, "wrong")
 
     now[0] += guard.MEMORY_LOCKOUT_SECONDS + 1
 
-    assert not guard.memory_lockout_active("john", HOST)
+    assert not guard.memory_lockout_active("john", HOST, "wrong")
 
 
 # ---------------------------------------------------------------------------

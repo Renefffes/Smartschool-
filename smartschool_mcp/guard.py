@@ -11,9 +11,12 @@ marker next to the session's cookie cache and refuses every later request
 until a person deletes that file.
 
 ``MemoryGuardedSession`` (universal / OAuth mode) keeps the lockout in memory
-and lets it expire after ``MEMORY_LOCKOUT_SECONDS``. Its login form is public:
-a file marker would let anyone lock a user out for good by typing their
-username with a wrong password once.
+and lets it expire after ``MEMORY_LOCKOUT_SECONDS``. Only the exact password
+that was rejected is refused; a different (corrected) password may be tried
+right away, up to ``MEMORY_MAX_FAILURES`` rejected passwords per user per
+window. After that every login for that user waits, so Smartschool never sees
+enough wrong passwords to lock the account. Its login form is public: a file
+marker would let anyone lock a user out for good.
 
 Both pin the credential POSTs to the school's own host over https, so a
 redirect elsewhere never receives the password.
@@ -21,7 +24,10 @@ redirect elsewhere never receives the password.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import secrets
 import threading
 from pathlib import Path
 from typing import NoReturn
@@ -32,6 +38,8 @@ from cachetools import TTLCache
 from smartschool import Credentials, Smartschool, SmartSchoolAuthenticationError
 
 MEMORY_LOCKOUT_SECONDS = 15 * 60
+MEMORY_MAX_FAILURES = 3
+_PW_SALT = secrets.token_bytes(32)  # per process; rejected passwords are only kept as HMACs
 
 _logger = logging.getLogger(__name__)
 
@@ -39,7 +47,8 @@ _logger = logging.getLogger(__name__)
 # an expired cookie cannot both send a password that turns out to be wrong.
 _LOGIN_LOCK = threading.Lock()
 
-_memory_lockouts: TTLCache[tuple[str, str], bool] = TTLCache(
+# (user, host) -> number of rejected passwords; (user, host, pw_hmac) -> True
+_memory_lockouts: TTLCache[tuple[str, ...], int | bool] = TTLCache(
     maxsize=4096, ttl=MEMORY_LOCKOUT_SECONDS
 )
 _memory_lockouts_lock = threading.Lock()
@@ -67,18 +76,47 @@ def _memory_key(username: str, main_url: str) -> tuple[str, str]:
     return username.strip().lower(), _school_host(main_url)
 
 
-def memory_lockout_active(username: str, main_url: str) -> bool:
-    """True while a rejected login for this user and school is remembered."""
+def _password_key(username: str, main_url: str, password: str) -> tuple[str, str, str]:
+    digest = hmac.new(_PW_SALT, password.encode("utf-8"), hashlib.sha256).hexdigest()
+    return (*_memory_key(username, main_url), digest)
+
+
+def memory_failures(username: str, main_url: str) -> int:
     with _memory_lockouts_lock:
-        return _memory_key(username, main_url) in _memory_lockouts
+        return int(_memory_lockouts.get(_memory_key(username, main_url), 0))
+
+
+def memory_lockout_active(username: str, main_url: str, password: str | None = None) -> bool:
+    """True when a login for this user must not be sent to Smartschool now.
+
+    That is when this exact password was already rejected, or when too many
+    different passwords were rejected for this user in the window.
+    """
+    with _memory_lockouts_lock:
+        if int(_memory_lockouts.get(_memory_key(username, main_url), 0)) >= MEMORY_MAX_FAILURES:
+            return True
+        if password is not None:
+            return _password_key(username, main_url, password) in _memory_lockouts
+        return False
+
+
+def memory_record_failure(username: str, main_url: str, password: str) -> None:
+    with _memory_lockouts_lock:
+        key = _memory_key(username, main_url)
+        _memory_lockouts[key] = int(_memory_lockouts.get(key, 0)) + 1
+        _memory_lockouts[_password_key(username, main_url, password)] = True
 
 
 def memory_lockout_message() -> str:
     minutes = MEMORY_LOCKOUT_SECONDS // 60
     return (
-        "Smartschool rejected the login; not retrying for "
-        f"{minutes} minutes, to avoid locking the account."
+        f"Te veel foute wachtwoorden na elkaar. Wacht {minutes} minuten, "
+        "zodat Smartschool je account niet blokkeert."
     )
+
+
+def memory_same_password_message() -> str:
+    return "Dit wachtwoord werd net geweigerd door Smartschool. Controleer het en typ het juiste."
 
 
 class GuardedSession(Smartschool):
@@ -169,12 +207,14 @@ class MemoryGuardedSession(GuardedSession):
 
     def _is_blocked(self) -> bool:
         creds = self._credentials()
-        return memory_lockout_active(creds.username, creds.main_url)
+        return memory_lockout_active(creds.username, creds.main_url, creds.password)
 
     def _mark_blocked(self) -> None:
         creds = self._credentials()
-        with _memory_lockouts_lock:
-            _memory_lockouts[_memory_key(creds.username, creds.main_url)] = True
+        memory_record_failure(creds.username, creds.main_url, creds.password)
 
     def _blocked_message(self) -> str:
-        return memory_lockout_message()
+        creds = self._credentials()
+        if memory_failures(creds.username, creds.main_url) >= MEMORY_MAX_FAILURES:
+            return memory_lockout_message()
+        return memory_same_password_message()

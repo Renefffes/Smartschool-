@@ -39,7 +39,13 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from smartschool_mcp import crypto
-from smartschool_mcp.guard import memory_lockout_active, memory_lockout_message
+from smartschool_mcp.guard import (
+    MEMORY_MAX_FAILURES,
+    memory_failures,
+    memory_lockout_active,
+    memory_lockout_message,
+    memory_same_password_message,
+)
 from smartschool_mcp.settings import SettingsError, verification_answer
 
 _logger = logging.getLogger(__name__)
@@ -537,8 +543,10 @@ async def _handle_login_post(request: Request, provider: SmartschoolOAuthProvide
         return again("Onbekend schooladres. Vul bv. 'mijnschool' of 'mijnschool.smartschool.be' in.")
     if not username or not password:
         return again("Gebruikersnaam en wachtwoord zijn verplicht.")
-    if memory_lockout_active(username, school):
+    if memory_failures(username, school) >= MEMORY_MAX_FAILURES:
         return again(memory_lockout_message())
+    if memory_lockout_active(username, school, password):
+        return again(memory_same_password_message())
 
     # The library needs a non-empty value; "-" is only ever sent when the
     # school actually asks for a birth date (and then fails visibly).
@@ -554,8 +562,15 @@ async def _handle_login_post(request: Request, provider: SmartschoolOAuthProvide
         await anyio.to_thread.run_sync(_try_login, creds)
     except Exception as exc:
         _logger.info("Smartschool login failed for school=%s: %s", school, type(exc).__name__)
-        if memory_lockout_active(username, school):
+        failures = memory_failures(username, school)
+        if failures >= MEMORY_MAX_FAILURES:
             return again(memory_lockout_message())
+        if failures:
+            left = MEMORY_MAX_FAILURES - failures
+            return again(
+                f"Fout wachtwoord. Je kan het nog {left} keer proberen, "
+                "daarna moet je 15 minuten wachten."
+            )
         return again(
             "Inloggen mislukt. Controleer school, gebruikersnaam en wachtwoord"
             + ("" if mfa else ", en vul je geboortedatum in als je school die vraagt")
