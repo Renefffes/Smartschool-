@@ -1,4 +1,28 @@
 # Changelog
+## 1.2.0
+
+Slim core release for tiny servers (Render free: 0.1 vCPU / 512 MB; Northflank Sandbox nf-compute-50: 0.5 vCPU / 1 GB).
+
+### Removed
+- `smartschool_mcp/more_tools/` (the 133 v1.1 composite tools: flashcards, practice tests, simulations, statistics, dashboards, comparisons, drafts, bulk actions, ...) and its tests. It is no longer imported.
+- `smartschool_mcp/extra_tools.py` and the v1.0 tools outside the core set (people search, forwarding, flags, archive/delete, Mijn documenten, Intradesk, grade statistics, study plan, calendar export, ...), and the prompts `toets_studiehulp`, `quiz_uit_document` and `inbox_opruimen`. The `ics` download source went with `export_calendar_ics`.
+
+### Changed
+- 34 tools (was 223): the original upstream tools in `server.py` plus `smartschool_mcp/core_tools.py` with `get_message`, `send_message`, `reply_to_message`, `mark_messages_read`, `get_unread_count`, `search_documents`, `read_course_document`, `get_week_schedule`, `get_upcoming_tests`, `get_homework` and `get_exam_schedule` (rebuilt on the planner helper).
+- Short one-line tool descriptions (`smartschool_mcp/descriptions.py`): `tools/list` is 16 KB raw / ~3 KB gzip (was 102 KB / 17 KB). Idle RSS after start-up + `tools/list` under uvicorn: ~72 MB (was ~79 MB).
+- Smaller defaults: `MCP_WORKERS` 2 (was 4), `MCP_CACHE_MAX_ENTRIES` 100 (was 300); the separate document-text cache is gone. `user_key`, `invalidate_for` and `pmap` live in `smartschool_mcp/cache.py`.
+- OAuth (universal) mode now switches on whenever `MCP_ISSUER_URL` is set, on any host; Vercel and Render are still detected automatically. `MCP_UNIVERSAL=0/1` overrides.
+- `MCP_TOOLSET=light` keeps 15 tools.
+- `manifest.json` lists the 34 tools.
+
+### Added
+- `Dockerfile` (python:3.12-slim, non-root user, `uvicorn app:app --port ${PORT:-8080} --workers 1`, port 8080) and `.dockerignore`.
+- README: "Hosten op Northflank" (Dockerfile build, port 8080, nf-compute-50, `MCP_SECRET_KEY`, `MCP_ISSUER_URL`, health check `/health`).
+- `tests/test_v12_core.py`: registered tool set, no composite packages, short descriptions, payload size, defaults, universal-mode detection, exam schedule and document search.
+
+### Kept
+- Login guard (an exact rejected password is never re-sent; 3 different wrong passwords -> 15-minute lockout), birth-date/2FA handling, OAuth with `MCP_SECRET_KEY`/`MCP_ISSUER_URL`, Render auto-enable (`RENDER_EXTERNAL_URL`), `/health`, the bounded per-user cache, gzip, compact JSON and lazy imports.
+
 ## 1.1.0
 
 ### Added

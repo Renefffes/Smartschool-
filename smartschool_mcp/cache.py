@@ -1,8 +1,7 @@
 """A small per-user TTL cache for repeated Smartschool reads.
 
-The composite tools (tomorrow overview, weekly report, grade trend, ...)
-often need the same data: the course list, the week's timetable, the
-results, a course's document tree. Reading them once per ``MCP_CACHE_TTL``
+Several tools need the same data: the course list, the week's planner,
+a course's document tree. Reading them once per ``MCP_CACHE_TTL``
 seconds (default 300, ``0`` turns the cache off) makes a second tool call in
 the same conversation almost instant.
 
@@ -12,19 +11,25 @@ share an entry. Only reads are cached; write tools call :func:`invalidate`.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 import threading
 import time
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
 T = TypeVar("T")
+R = TypeVar("R")
 
 DEFAULT_TTL = float(os.environ.get("MCP_CACHE_TTL", "300"))
-# Small on purpose: Render's free tier has 512 MB RAM. Entries hold parsed
+# Small on purpose: free tiers have 512 MB-1 GB RAM. Entries hold parsed
 # metadata (lists of dicts, short text snippets), never raw file bytes.
-MAX_ENTRIES = int(os.environ.get("MCP_CACHE_MAX_ENTRIES", "300"))
-MAX_TEXT_CHARS = 30_000  # a cached text value longer than this is not kept
+MAX_ENTRIES = int(os.environ.get("MCP_CACHE_MAX_ENTRIES", "100"))
+MAX_TEXT_CHARS = 30_000
+# Threads for per-course reads (search_documents); 2 suits a 0.1-0.5 vCPU box.
+WORKERS = max(1, min(4, int(os.environ.get("MCP_WORKERS", "2"))))  # a cached text value longer than this is not kept
 
 
 class TTLStore:
@@ -124,10 +129,45 @@ class TTLStore:
 
 
 store = TTLStore()
-# Document text (up to 25 000 characters each) gets its own, smaller store so
-# a study session cannot fill the main cache: 24 texts are at most ~2.5 MB.
-text_store = TTLStore(ttl=1800, maxsize=24)
 
 
 def invalidate_user(user: str) -> int:
-    return store.invalidate((user,)) + text_store.invalidate((user,))
+    return store.invalidate((user,))
+
+
+def user_key(session: Any) -> str:
+    """Cache key of the account behind *session* (login + current child)."""
+    from smartschool_mcp import server as srv
+
+    creds = None
+    with contextlib.suppress(Exception):
+        creds = srv.current_creds()
+    base = srv._creds_key(creds) if creds is not None else "env"
+    user = getattr(session, "authenticated_user", None)
+    uid = user.get("id") if isinstance(user, dict) else None
+    return f"{base}:{uid}" if uid else base
+
+
+def invalidate_for(session: Any, *kinds: str) -> None:
+    """Drop cached *kinds* of the account behind *session* (after a write)."""
+    with contextlib.suppress(Exception):
+        key = user_key(session)
+        for kind in kinds:
+            store.invalidate((key, kind))
+
+
+def pmap(fn: Callable[[T], R], items: Iterable[T]) -> list[tuple[T, R | None, Exception | None]]:
+    """Run *fn* over *items* on a small pool (``MCP_WORKERS``); keeps order, never raises."""
+    items = list(items)
+
+    def run(item: T) -> tuple[T, R | None, Exception | None]:
+        try:
+            return item, fn(item), None
+        except Exception as e:
+            return item, None, e
+
+    if len(items) <= 1 or WORKERS == 1:
+        return [run(i) for i in items]
+    context = contextvars.copy_context()
+    with ThreadPoolExecutor(max_workers=min(WORKERS, len(items))) as pool:
+        return list(pool.map(lambda i: context.copy().run(run, i), items))

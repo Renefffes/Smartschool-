@@ -1,8 +1,8 @@
 """``MCP_TOOLSET``: expose every tool or a light set of the most-used ones.
 
-ChatGPT and other clients slow down (and sometimes choose worse) with very
-many tools. ``MCP_TOOLSET=light`` keeps about 30 core tools;
-``MCP_TOOLSET=all`` (default) keeps everything. A comma-separated list of
+Since v1.2 the server only has a small core set (34 tools).
+``MCP_TOOLSET=light`` trims it further to 15; ``MCP_TOOLSET=all`` (default)
+keeps all of them. A comma-separated list of
 tool names is accepted as well, for a hand-picked set.
 """
 
@@ -15,41 +15,21 @@ from typing import Any
 _logger = logging.getLogger(__name__)
 
 LIGHT: tuple[str, ...] = (
-    # day & planner
-    "get_dashboard",
-    "get_today_overview",
-    "get_tomorrow_overview",
+    "get_courses",
+    "get_results",
     "get_schedule",
     "get_week_schedule",
-    "get_week_overview",
-    "get_bag_checklist",
+    "get_planned_elements",
     "get_upcoming_tests",
     "get_homework",
-    "get_test_material",
-    "get_planned_element_details",
-    "download_planned_attachment",
-    # grades
-    "get_results",
-    "get_course_averages",
-    "get_new_results",
-    "get_grade_trend",
-    "simulate_grade",
-    # messages
+    "get_exam_schedule",
     "get_messages",
     "get_message",
-    "get_unread_count",
-    "draft_message",
     "send_message",
     "reply_to_message",
-    "download_attachment",
-    # courses & documents
-    "get_courses",
     "get_course_documents",
-    "read_course_document",
-    "download_course_document",
     "search_documents",
-    "search_everything",
-    "get_weekly_report",
+    "read_course_document",
 )
 
 ACTIVE: dict[str, Any] = {"mode": "all", "count": None}

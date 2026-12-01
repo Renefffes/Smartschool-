@@ -52,7 +52,5 @@ def _fresh_cache():
     from smartschool_mcp import cache
 
     cache.store.invalidate()
-    cache.text_store.invalidate()
     yield
     cache.store.invalidate()
-    cache.text_store.invalidate()

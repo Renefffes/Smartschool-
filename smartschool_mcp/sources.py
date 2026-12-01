@@ -12,7 +12,6 @@ Kinds:
   {"t": "intradesk", "id": <file id>}
   {"t": "report", "id": <report id>}
   {"t": "url", "path": <path on the school host>}               e.g. homepage image
-  {"t": "ics", "days": n}                                       planner export
 """
 
 from __future__ import annotations
@@ -84,10 +83,5 @@ def fetch(session: Smartschool, src: dict[str, Any]) -> tuple[str, str | None, b
         resp.raise_for_status()
         name = Path(unquote(urlparse(path).path)).name or "bestand"
         return name, resp.headers.get("Content-Type", "").split(";")[0] or None, resp.content
-
-    if kind == "ics":
-        from smartschool_mcp.extra_tools import build_ics
-
-        return "smartschool-planner.ics", "text/calendar", build_ics(session, int(src.get("days", 60)))
 
     raise ValueError(f"Onbekend bestandstype {kind!r}")

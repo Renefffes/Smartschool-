@@ -6,7 +6,7 @@ messages (read + send), people, documents and more.
 
 import os as _os
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 # Serverless hosts (Vercel) only allow writing to /tmp. The smartschool
 # library keeps its cookie cache under $HOME/.cache, so point HOME there.

@@ -61,11 +61,8 @@ mcp = MCPServer(
     website_url="https://www.smartschool.be",
     icons=_icons(),
     instructions=(
-        "Tools voor Smartschool: berichten (lezen, sturen, beantwoorden), "
-        "medeleerlingen en leerkrachten, vakken, documenten, punten, planner, "
-        "agenda, Mijn documenten en Intradesk. Downloads komen rechtstreeks "
-        "als tekst/afbeelding/bestand in het antwoord. Vraag altijd "
-        "bevestiging aan de gebruiker voor je iets verstuurt of verwijdert."
+        "Smartschool: berichten, vakken, documenten, punten, planner, "
+        "toetsen en examens. Vraag altijd bevestiging voor je iets verstuurt."
     ),
 )
 
@@ -1164,7 +1161,7 @@ def download_planned_attachment(
 def _nav_courses(session: Smartschool) -> list[Any]:
     """The top-navigation courses, kept in the per-user cache (5 min)."""
     from smartschool_mcp import cache
-    from smartschool_mcp.more_tools.data import user_key
+    from smartschool_mcp.cache import user_key
 
     return cache.store.get_or_set(
         (user_key(session), "nav_courses"), lambda: list(TopNavCourses(session))
@@ -1491,7 +1488,7 @@ def switch_child(account_id: str, birth_date: str | None = None) -> dict[str, An
     """
     try:
         from smartschool_mcp import cache
-        from smartschool_mcp.more_tools.data import user_key
+        from smartschool_mcp.cache import user_key
 
         session = _session()
         cache.invalidate_user(user_key(session))  # cached reads were the old child's
@@ -1926,13 +1923,14 @@ def download_homepage_image(
         return files.error_blocks(f"Failed to download image: {e!s}")
 
 
-# Register the extra tools (they import helpers from this module).
-from smartschool_mcp import extra_tools as _extra_tools  # noqa: E402, F401
-from smartschool_mcp import more_tools as _more_tools  # noqa: E402, F401
+# Register the other core tools (they import helpers from this module).
+from smartschool_mcp import core_tools as _core_tools  # noqa: E402, F401
 
-# Compact JSON text for tool results, then MCP_TOOLSET (all / light).
+# Short descriptions, compact JSON text for tool results, then MCP_TOOLSET.
 from smartschool_mcp import compact as _compact  # noqa: E402
+from smartschool_mcp import descriptions as _descriptions  # noqa: E402
 from smartschool_mcp import toolset as _toolset  # noqa: E402
 
+_descriptions.apply(mcp)
 _compact.install()
 _toolset.apply(mcp)

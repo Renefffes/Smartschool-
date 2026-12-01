@@ -1,4 +1,4 @@
-"""Build the HTTP (Streamable HTTP) app, used by Vercel and by the CLI."""
+"""Build the HTTP (Streamable HTTP) app, used by app.py (Vercel, Render, Docker) and the CLI."""
 
 from __future__ import annotations
 
@@ -13,10 +13,27 @@ from smartschool_mcp.web import routes as web_routes
 _built: Any = None
 
 
+def universal_from_env() -> bool:
+    """OAuth (multi-user) mode for app.py / uvicorn.
+
+    ``MCP_UNIVERSAL=1/0`` decides when set. Otherwise it is on when
+    ``MCP_ISSUER_URL`` is set (any host: Northflank, Docker, a VPS, ...) and on
+    Vercel and Render, which are detected by their own variables.
+    """
+    flag = os.environ.get("MCP_UNIVERSAL", "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return bool(
+        os.environ.get("MCP_ISSUER_URL") or os.environ.get("VERCEL") or os.environ.get("RENDER")
+    )
+
+
 def build_app(
     *, universal: bool | None = None, issuer_url: str | None = None, host: str = "0.0.0.0"
 ) -> Any:
-    """The ASGI app. Universal (OAuth, multi-user) mode is the default on Vercel and Render."""
+    """The ASGI app. Universal (OAuth, multi-user) mode: see :func:`universal_from_env`."""
     from starlette.middleware.cors import CORSMiddleware
 
     global _built
@@ -24,9 +41,7 @@ def build_app(
         return _built
 
     if universal is None:
-        universal = bool(os.environ.get("VERCEL") or os.environ.get("RENDER")) or os.environ.get(
-            "MCP_UNIVERSAL", ""
-        ).lower() in ("1", "true", "yes")
+        universal = universal_from_env()
     issuer_url = (issuer_url or public_url() or "").rstrip("/") or None
 
     transport_security = None

@@ -35,9 +35,9 @@
       "theme": "dark"
     }
   ],
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Courses, grades, planner, tasks, messages and documents from Smartschool.",
-  "long_description": "Lets Claude read your Smartschool portal: the timetable and planner (tests, assignments, what to bring), results with the teacher's feedback, messages and their attachments, course documents and leerpaden, notes and absences from the pupil file.\n\nClaude only reads. Nothing is sent, answered or changed in Smartschool.\n\nSet up: fill in your school's Smartschool address, your username and password, and the birth date Smartschool asks for (on a parent account, your child's; or a 2FA secret). Your credentials stay on your computer; what Claude looks up appears in your conversation.",
+  "long_description": "Lets Claude read your Smartschool portal: the timetable and planner (tests, assignments, what to bring), results with the teacher's feedback, messages and their attachments, course documents and leerpaden, notes and absences from the pupil file.\n\nClaude can also send and answer messages, always after you approve the text.\n\nSet up: fill in your school's Smartschool address, your username and password, and the birth date Smartschool asks for (on a parent account, your child's; or a 2FA secret). Your credentials stay on your computer; what Claude looks up appears in your conversation.",
   "author": {
     "name": "Mauro Druwel",
     "url": "https://github.com/MauroDruwel"
@@ -74,87 +74,139 @@
   "tools": [
     {
       "name": "get_courses",
-      "description": "Retrieve all available courses with their teachers."
+      "description": "List your courses with their teachers."
     },
     {
       "name": "get_results",
-      "description": "Retrieve student results/grades with detailed information."
-    },
-    {
-      "name": "get_future_tasks",
-      "description": "Retrieve upcoming assignments and tasks."
-    },
-    {
-      "name": "get_messages",
-      "description": "Retrieve messages from the specified mailbox with filtering options."
-    },
-    {
-      "name": "get_schedule",
-      "description": "Retrieve the lesson schedule for a given day."
+      "description": "Your grades, newest first. course_filter = part of a course name; include_details adds feedback."
     },
     {
       "name": "get_periods",
-      "description": "Retrieve academic periods/terms for the current school year."
+      "description": "School-year periods (terms) with dates and which one is active."
     },
     {
       "name": "get_reports",
-      "description": "Retrieve available academic report cards."
+      "description": "Report cards (rapporten) with date, class and school year."
+    },
+    {
+      "name": "get_schedule",
+      "description": "Lessons of one day. date_offset: 0 today, 1 tomorrow, -1 yesterday."
+    },
+    {
+      "name": "get_week_schedule",
+      "description": "Timetable of a whole week (Mon-Sun). week_offset: 0 this week, 1 next."
+    },
+    {
+      "name": "get_future_tasks",
+      "description": "Upcoming assignments and tasks by date and course (agenda, or planner when the agenda is empty)."
     },
     {
       "name": "get_planned_elements",
-      "description": "Retrieve what the Smartschool planner holds for the coming days."
+      "description": "Planner items for the next days_ahead days: tasks, tests, events, days off. types filters, include_details adds descriptions."
     },
     {
       "name": "get_planned_element_details",
-      "description": "Read one planner element in full: description, attachments and links."
+      "description": "One planner item in full: description, attachments and links."
     },
     {
       "name": "download_planned_attachment",
-      "description": "Download an attachment of a planner element."
+      "description": "Download a planner item's attachment (text, image or file, plus a 1-hour link)."
     },
     {
-      "name": "get_course_documents",
-      "description": "List the Documenten of a course, one folder at a time."
+      "name": "get_upcoming_tests",
+      "description": "Tests and exams in the next N days, with the study material (description)."
     },
     {
-      "name": "download_course_document",
-      "description": "Download a file from a course's Documenten."
+      "name": "get_homework",
+      "description": "Assignments and to-dos due in the next N days."
     },
     {
-      "name": "get_learning_paths",
-      "description": "List the leerpaden of a course, with the folders they are kept in."
+      "name": "get_exam_schedule",
+      "description": "Exam schedule: exam periods and every test/exam per day in the next N days."
     },
     {
-      "name": "get_learning_path",
-      "description": "Show the content of a leerpad: its sections and steps."
+      "name": "get_messages",
+      "description": "List messages (box_type INBOX/SENT/DRAFT/SCHEDULED/TRASH), with search_query, sender_filter, include_body."
     },
     {
-      "name": "get_student_support_links",
-      "description": "Retrieve student support links and resources."
+      "name": "get_message",
+      "description": "Read one message in full (sender, receivers, text, attachments). Marks it read."
     },
     {
-      "name": "get_student_notes",
-      "description": "Retrieve student file notes (\"dossierlijnen\") from the pupil-tracking system (Leerlingvolgsysteem / LVS), newest first."
-    },
-    {
-      "name": "get_student_absences",
-      "description": "Retrieve recorded absences from the pupil-tracking system (Leerlingvolgsysteem / LVS), newest first."
+      "name": "get_unread_count",
+      "description": "Number of unread inbox messages and who sent them."
     },
     {
       "name": "get_attachments",
-      "description": "List all attachments for a specific message."
+      "description": "List a message's attachments (name, size, file_id)."
     },
     {
       "name": "download_attachment",
-      "description": "Download a specific attachment from a message."
+      "description": "Download a message attachment (text, image or file, plus a 1-hour link)."
+    },
+    {
+      "name": "mark_messages_read",
+      "description": "Mark messages as read."
+    },
+    {
+      "name": "send_message",
+      "description": "Send a message. to/cc/bcc: names, 'user:<id>:<ss>' codes or 'klas:3B'. attachments: {name, text|content_base64|file_token}. ALWAYS get the user's OK on the draft first."
+    },
+    {
+      "name": "reply_to_message",
+      "description": "Reply to a message (reply_all for everyone). ALWAYS get the user's OK on the text first."
+    },
+    {
+      "name": "get_course_documents",
+      "description": "Browse a course's Documenten, one folder at a time (no course = list courses)."
+    },
+    {
+      "name": "search_documents",
+      "description": "Search document names in the Documenten of all courses (or one course)."
+    },
+    {
+      "name": "read_course_document",
+      "description": "Read a course document as text (PDF, Word, PowerPoint, Excel...)."
+    },
+    {
+      "name": "download_course_document",
+      "description": "Download a course document (text, image or file, plus a 1-hour link)."
+    },
+    {
+      "name": "get_learning_paths",
+      "description": "List a course's leerpaden (learning paths)."
+    },
+    {
+      "name": "get_learning_path",
+      "description": "Sections and steps of one leerpad, with progress (read-only)."
     },
     {
       "name": "get_homepage_blocks",
-      "description": "Retrieve the \"in de kijker\" blocks pinned to the Smartschool homepage."
+      "description": "Homepage 'in de kijker' blocks (e.g. monthly menu, calendar, announcements)."
     },
     {
       "name": "download_homepage_image",
-      "description": "Download an image embedded in a homepage block."
+      "description": "Download an image from a homepage block so you can see it."
+    },
+    {
+      "name": "get_student_support_links",
+      "description": "The school's student support links."
+    },
+    {
+      "name": "get_student_notes",
+      "description": "Student file notes (LVS dossierlijnen), newest first; confidential notes are hidden."
+    },
+    {
+      "name": "get_student_absences",
+      "description": "Recorded absences (LVS), newest first; since = YYYY-MM-DD."
+    },
+    {
+      "name": "get_children",
+      "description": "Children linked to a parent login (Mijn kinderen)."
+    },
+    {
+      "name": "switch_child",
+      "description": "Switch the session to another linked child (birth_date dd-mm-yyyy if that school asks)."
     }
   ],
   "prompts": [
