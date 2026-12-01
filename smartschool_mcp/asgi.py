@@ -16,7 +16,7 @@ _built: Any = None
 def build_app(
     *, universal: bool | None = None, issuer_url: str | None = None, host: str = "0.0.0.0"
 ) -> Any:
-    """The ASGI app. Universal (OAuth, multi-user) mode is the default on Vercel."""
+    """The ASGI app. Universal (OAuth, multi-user) mode is the default on Vercel and Render."""
     from starlette.middleware.cors import CORSMiddleware
 
     global _built
@@ -24,7 +24,7 @@ def build_app(
         return _built
 
     if universal is None:
-        universal = bool(os.environ.get("VERCEL")) or os.environ.get(
+        universal = bool(os.environ.get("VERCEL") or os.environ.get("RENDER")) or os.environ.get(
             "MCP_UNIVERSAL", ""
         ).lower() in ("1", "true", "yes")
     issuer_url = (issuer_url or public_url() or "").rstrip("/") or None
@@ -58,7 +58,11 @@ def build_app(
         mcp._custom_starlette_routes.extend(login_routes(provider))
 
         hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", urlparse(issuer_url).netloc]
-        for extra in (os.environ.get("VERCEL_URL"), os.environ.get("VERCEL_BRANCH_URL")):
+        for extra in (
+            os.environ.get("VERCEL_URL"),
+            os.environ.get("VERCEL_BRANCH_URL"),
+            os.environ.get("RENDER_EXTERNAL_HOSTNAME"),
+        ):
             if extra:
                 hosts.append(extra)
         hosts += [h.strip() for h in os.environ.get("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]

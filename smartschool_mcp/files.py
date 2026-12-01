@@ -200,6 +200,8 @@ def _base_url() -> str | None:
     url = os.environ.get("MCP_ISSUER_URL") or os.environ.get("MCP_PUBLIC_URL")
     if not url and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
         url = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+    if not url and os.environ.get("RENDER_EXTERNAL_URL"):
+        url = os.environ["RENDER_EXTERNAL_URL"]
     return url.rstrip("/") if url else None
 
 
